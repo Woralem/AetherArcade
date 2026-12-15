@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "aether-arcade",
+  "name": "Aether Arcade",
+  "version": "${version}",
+  "authors": ["Woralem"],
+  "license": "MIT",
+  "description": "An Aether UI library and nine in-game views for TRIVAIT's MinigamesMod.",
+  "environment": "client",
+  "entrypoints": { "client": ["dev.woralem.arcade.ArcadeClient"] },
+  "depends": {
+    "minecraft": "${minecraft}",
+    "java": ">=25",
+    "fabricloader": ">=0.20.1",
+    "fabric-api": ">=0.169.0",
+    "aether-ui": "^3.0.0",
+    "minigamesmod": "${games}",
+    "cloth-config2": "*",
+    "modmenu": "*",
+    "iconbuttonsapi": "*"
+  }
+}

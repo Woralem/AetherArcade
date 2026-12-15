@@ -1,0 +1,72 @@
+import java.security.MessageDigest
+
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.19.7'
+}
+
+def target = providers.gradleProperty('mc').getOrElse('26.3')
+if (!(target in ['26.3','26.4'])) throw new GradleException("Unsupported Minecraft ${target}")
+version = "0.1.0+mc${target}"
+group = 'dev.woralem'
+sourceSets.main.java.srcDir("src/${target}/java")
+base { archivesName = 'aether-arcade' }
+layout.buildDirectory = file("build/${target}")
+loom.runs.client.runDir = providers.gradleProperty("clientDir").getOrElse("run/${target}")
+
+// Only fetch official releases. The resulting JAR does not embed any of these mods.
+def artifacts = file("locks/${target}.txt").readLines('UTF-8').findAll { !it.isBlank() }.collect { line ->
+    def (sha, name, source) = line.split('  ')
+    if (!(name ==~ /[a-zA-Z0-9+._-]+\.jar/) || !(sha ==~ /[0-9a-f]{128}/) ||
+            !(source.startsWith('https://cdn.modrinth.com/') ||
+              source.startsWith('https://github.com/Woralem/AetherUI/releases/download/'))) {
+        throw new GradleException("Invalid dependency lock: ${name}")
+    }
+    [sha:sha, file:file("deps/${target}/${name}"), url:source]
+}
+def prepareMods = tasks.register('prepareMods') {
+    inputs.file("locks/${target}.txt")
+    outputs.files(artifacts.collect { it.file })
+    outputs.upToDateWhen { false }
+    doLast {
+        artifacts.each { mod ->
+            def dest = mod.file
+            def data
+            if (dest.isFile()) {
+                data = dest.bytes
+            } else {
+                if (gradle.startParameter.offline) throw new GradleException("Missing ${dest} in offline mode")
+                logger.lifecycle("Fetching ${dest.name}")
+                def connection = new URI(mod.url).toURL().openConnection()
+                connection.setRequestProperty('User-Agent', 'Woralem/AetherArcade/0.1')
+                connection.connectTimeout = 15000
+                connection.readTimeout = 45000
+                data = connection.inputStream.withCloseable { it.bytes }
+            }
+            if (MessageDigest.getInstance('SHA-512').digest(data).encodeHex().toString() != mod.sha) {
+                throw new GradleException("SHA-512 mismatch: ${dest.name}")
+            }
+            if (!dest.isFile()) {
+                dest.parentFile.mkdirs()
+                dest.bytes = data
+            }
+        }
+    }
+}
+dependencies {
+    minecraft "com.mojang:minecraft:${target}"
+    implementation 'net.fabricmc:fabric-loader:0.20.1'
+    implementation "net.fabricmc.fabric-api:fabric-api:0.169.4+${target}"
+    implementation files(artifacts.collect { it.file }).builtBy(prepareMods)
+    testImplementation platform('org.junit:junit-bom:5.12.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+java { toolchain.languageVersion = JavaLanguageVersion.of(25) }
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+processResources {
+    def vars = [minecraft: target, version: project.version.toString(), games: target=='26.3' ? '1.3.3' : '1.3.4']
+    inputs.properties(vars)
+    filesMatching('fabric.mod.json') { expand vars }
+}
+test { useJUnitPlatform() }
+jar { from('LICENSE') { rename { 'LICENSE_aether-arcade' } } }
